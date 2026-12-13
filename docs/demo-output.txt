@@ -1,0 +1,67 @@
+
+0) new plan: three instalments due 2026-03-10, 100000 cents each
+  item  status                received   waived  days_late
+  1     pending                      0        0       None
+  2     pending                      0        0       None
+  3     pending                      0        0       None
+
+1) daily job on 2026-03-13 01:00 (+08) = day 3 of grace  (2026-03-12T17:00:00+00:00)
+  newly_overdue_count=0 newly_overdue_amount_cents=0 scanned=3 skipped=0
+  run_date_by_site={'d0000000-0000-4000-8000-000000000002': '2026-03-13'}
+
+   nothing changed (still inside due_date + grace)
+  item  status                received   waived  days_late
+  1     pending                      0        0       None
+  2     pending                      0        0       None
+  3     pending                      0        0       None
+
+2) daily job on 2026-03-14 01:00 (+08) = day 4  (2026-03-13T17:00:00+00:00)
+  newly_overdue_count=3 newly_overdue_amount_cents=300000 scanned=3 skipped=0
+  run_date_by_site={'d0000000-0000-4000-8000-000000000002': '2026-03-14'}
+
+   all three overdue
+  item  status                received   waived  days_late
+  1     overdue                      0        0          4
+  2     overdue                      0        0          4
+  3     overdue                      0        0          4
+
+3) the same run again (idempotent re-run)  (2026-03-13T17:00:00+00:00)
+  newly_overdue_count=0 newly_overdue_amount_cents=0 scanned=3 skipped=3
+  run_date_by_site={'d0000000-0000-4000-8000-000000000002': '2026-03-14'}
+   status log rows now: 3 (unchanged by the second run)
+
+4) receipts on the overdue instalment A
+  receive 40000 on 2026-03-16 (part payment)       -> ok
+   item A status after the part payment: overdue
+  receive 70000 (more than the outstanding 60000)  -> 422 amount_exceeds_outstanding
+  receive 60000 on 2026-03-20 (settles it)         -> ok
+   item A: status=received overdue_days=10 settled_on=2026-03-20
+
+5) waive and cancel rules
+  waive as a member                                -> 403 forbidden
+  waive with a 2-character approval number         -> 422 approval_required
+  waive as the site manager                        -> ok
+  manual cancel                                    -> 409 cancel_requires_plan_change
+  cancel by plan change                            -> ok
+  receive on a settled item                        -> 409 illegal_transition
+
+   after the rules were exercised
+  item  status                received   waived  days_late
+  1     received                100000        0         10
+  2     waived                       0   100000          4
+  3     cancelled                    0        0          4
+
+6) audit trail (fin_payment_item_status_log)
+   item #7ee8aa              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
+   item #ce8658              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
+   item #d93596              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
+   item #7ee8aa              overdue -> received             source=api        task=- detail=settled 60000 on 2026-03-20
+   item #ce8658              overdue -> waived               source=api        task=- detail=write-off 100000 approval AP-2026-01
+   item #d93596              overdue -> cancelled            source=plan_change task=- detail=-
+
+7) the ledger adds up
+   item A: receipts=100000 received_cents=100000 match=True
+   item B: receipts=0 received_cents=0 match=True
+   item C: receipts=0 received_cents=0 match=True
+
+demo rows removed; the database is back to its previous state
