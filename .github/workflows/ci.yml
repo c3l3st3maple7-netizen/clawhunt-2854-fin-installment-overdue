@@ -1,0 +1,115 @@
+name: CI (S4-FIN-004 instalment state machine)
+
+# The order fixes the stack: Python 3.11+, SQLAlchemy 2, PostgreSQL 16. This workflow runs the
+# delivered suite against a real PostgreSQL 16 service container (not SQLite), on both supported
+# interpreters, and re-runs the SQL migrations from an empty database on every push:
+#
+#   1. server version of the PostgreSQL 16 service container
+#   2. pip install -r requirements.txt (pinned, so CI matches the local gate)
+#   3. ruff check . and mypy app tests
+#   4. scripts/migrate.sh from an empty database, then pytest -v (migrations <-> ORM drift test)
+#   5. scripts/demo.sh style end-to-end run: scripts/demo.py against the migrated schema
+#
+# Raw logs are uploaded as the ci-logs artifact.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DATABASE_URL: postgresql+psycopg://poc:poc_local_pw@127.0.0.1:5432/qa_2854
+  PGPASSWORD: poc_local_pw
+  PG_DB: qa_2854
+  SKIP_PG_START: "1"
+
+jobs:
+  verify:
+    name: Python ${{ matrix.python }} — ruff, mypy, migrations, pytest on PostgreSQL 16
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: poc
+          POSTGRES_PASSWORD: poc_local_pw
+          POSTGRES_DB: qa_2854
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U poc -d qa_2854"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: PostgreSQL server version
+        run: |
+          set -euo pipefail
+          mkdir -p deliver
+          {
+            echo '$ psql -c "select version();"'
+            psql -h 127.0.0.1 -U poc -d qa_2854 -c "select version();"
+            psql -h 127.0.0.1 -U poc -d qa_2854 -c "select current_setting('server_version_num');"
+          } 2>&1 | tee deliver/postgres-server.log
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip freeze | tee deliver/pip-freeze.log
+
+      - name: "ruff check"
+        run: |
+          set -euo pipefail
+          python -m ruff check --force-exclude . 2>&1 | tee deliver/ruff.log
+
+      - name: "mypy app tests"
+        run: |
+          set -euo pipefail
+          python -m mypy app tests 2>&1 | tee deliver/mypy.log
+
+      - name: "SQL migrations from an empty database"
+        run: |
+          set -euo pipefail
+          sh scripts/migrate.sh 2>&1 | tee deliver/migrate.log
+
+      - name: "pytest -v on PostgreSQL 16"
+        run: |
+          set -euo pipefail
+          python -m pytest -v 2>&1 | tee deliver/pytest.log
+          echo '### pytest' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          tail -1 deliver/pytest.log >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: "end-to-end demo (state machine, receipts, daily job)"
+        run: |
+          set -euo pipefail
+          python scripts/demo.py 2>&1 | tee deliver/demo.log
+
+      - name: Upload the raw logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs-python${{ matrix.python }}
+          path: deliver/*.log
+          if-no-files-found: warn
+          retention-days: 90
