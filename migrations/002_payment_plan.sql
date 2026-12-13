@@ -1,5 +1,5 @@
 -- fin_payment_plan (S4-FIN-004). Money is an integer number of cents.
-CREATE TABLE fin_payment_plan (
+CREATE TABLE IF NOT EXISTS fin_payment_plan (
 	id UUID NOT NULL, 
 	org_id UUID NOT NULL, 
 	site_id UUID NOT NULL, 
@@ -12,6 +12,6 @@ CREATE TABLE fin_payment_plan (
 	deleted_at TIMESTAMP WITH TIME ZONE, 
 	PRIMARY KEY (id)
 );
-CREATE INDEX ix_fin_payment_plan_contract_id ON fin_payment_plan (contract_id);
-CREATE INDEX ix_fin_payment_plan_org_id ON fin_payment_plan (org_id);
-CREATE INDEX ix_fin_payment_plan_site_id ON fin_payment_plan (site_id);
+CREATE INDEX IF NOT EXISTS ix_fin_payment_plan_contract_id ON fin_payment_plan (contract_id);
+CREATE INDEX IF NOT EXISTS ix_fin_payment_plan_org_id ON fin_payment_plan (org_id);
+CREATE INDEX IF NOT EXISTS ix_fin_payment_plan_site_id ON fin_payment_plan (site_id);

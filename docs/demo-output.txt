@@ -1,3 +1,8 @@
+applied 001_site_config.sql
+applied 002_payment_plan.sql
+applied 003_payment_item.sql
+applied 004_payment_item_status_log.sql
+applied 005_payment_receipt.sql
 
 0) new plan: three instalments due 2026-03-10, 100000 cents each
   item  status                received   waived  days_late
@@ -52,12 +57,12 @@
   3     cancelled                    0        0          4
 
 6) audit trail (fin_payment_item_status_log)
-   item #7ee8aa              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
-   item #ce8658              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
-   item #d93596              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
-   item #7ee8aa              overdue -> received             source=api        task=- detail=settled 60000 on 2026-03-20
-   item #ce8658              overdue -> waived               source=api        task=- detail=write-off 100000 approval AP-2026-01
-   item #d93596              overdue -> cancelled            source=plan_change task=- detail=-
+   item #d92077              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
+   item #7c4bba              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
+   item #7536a0              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
+   item #d92077              overdue -> received             source=api        task=- detail=settled 60000 on 2026-03-20
+   item #7c4bba              overdue -> waived               source=api        task=- detail=write-off 100000 approval AP-2026-01
+   item #7536a0              overdue -> cancelled            source=plan_change task=- detail=-
 
 7) the ledger adds up
    item A: receipts=100000 received_cents=100000 match=True

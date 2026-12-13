@@ -17,6 +17,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import ProgrammingError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a plain script
 
@@ -178,4 +179,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except ProgrammingError as exc:  # a fresh database without the schema
+        print("demo: the schema is missing — run `sh scripts/migrate.sh` first", file=sys.stderr)
+        print(f"      ({exc.__class__.__name__})", file=sys.stderr)
+        sys.exit(2)

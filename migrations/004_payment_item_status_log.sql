@@ -1,5 +1,5 @@
 -- fin_payment_item_status_log (S4-FIN-004). Money is an integer number of cents.
-CREATE TABLE fin_payment_item_status_log (
+CREATE TABLE IF NOT EXISTS fin_payment_item_status_log (
 	id UUID NOT NULL, 
 	item_id UUID NOT NULL, 
 	org_id UUID NOT NULL, 
@@ -17,4 +17,4 @@ CREATE TABLE fin_payment_item_status_log (
 	CONSTRAINT ck_status_log_actual_change CHECK (from_status <> to_status), 
 	FOREIGN KEY(item_id) REFERENCES fin_payment_item (id)
 );
-CREATE INDEX ix_fin_payment_item_status_log_item_id ON fin_payment_item_status_log (item_id);
+CREATE INDEX IF NOT EXISTS ix_fin_payment_item_status_log_item_id ON fin_payment_item_status_log (item_id);

@@ -1,5 +1,5 @@
 -- fin_payment_receipt (S4-FIN-004). Money is an integer number of cents.
-CREATE TABLE fin_payment_receipt (
+CREATE TABLE IF NOT EXISTS fin_payment_receipt (
 	id UUID NOT NULL, 
 	org_id UUID NOT NULL, 
 	site_id UUID NOT NULL, 
@@ -15,6 +15,6 @@ CREATE TABLE fin_payment_receipt (
 	CONSTRAINT ck_payment_receipt_amount_positive CHECK (amount_cents > 0), 
 	FOREIGN KEY(item_id) REFERENCES fin_payment_item (id)
 );
-CREATE INDEX ix_fin_payment_receipt_item_id ON fin_payment_receipt (item_id);
-CREATE INDEX ix_fin_payment_receipt_org_id ON fin_payment_receipt (org_id);
-CREATE INDEX ix_fin_payment_receipt_site_id ON fin_payment_receipt (site_id);
+CREATE INDEX IF NOT EXISTS ix_fin_payment_receipt_item_id ON fin_payment_receipt (item_id);
+CREATE INDEX IF NOT EXISTS ix_fin_payment_receipt_org_id ON fin_payment_receipt (org_id);
+CREATE INDEX IF NOT EXISTS ix_fin_payment_receipt_site_id ON fin_payment_receipt (site_id);

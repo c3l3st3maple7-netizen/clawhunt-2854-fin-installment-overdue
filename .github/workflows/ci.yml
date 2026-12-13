@@ -103,7 +103,9 @@ jobs:
       - name: "end-to-end demo (state machine, receipts, daily job)"
         run: |
           set -euo pipefail
-          python scripts/demo.py 2>&1 | tee deliver/demo.log
+          # pytest drops the schema at the end of its session, so the production migration path
+          # runs again here and the demo proves migrate -> run, not create_all -> run.
+          sh scripts/demo.sh 2>&1 | tee deliver/demo.log
 
       - name: Upload the raw logs
         if: always()

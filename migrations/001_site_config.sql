@@ -1,5 +1,5 @@
 -- fin_site_config (S4-FIN-004). Money is an integer number of cents.
-CREATE TABLE fin_site_config (
+CREATE TABLE IF NOT EXISTS fin_site_config (
 	id UUID NOT NULL, 
 	org_id UUID NOT NULL, 
 	site_id UUID NOT NULL, 
@@ -13,4 +13,4 @@ CREATE TABLE fin_site_config (
 	CONSTRAINT ck_site_config_grace_days CHECK (grace_days >= 0 AND grace_days <= 60), 
 	UNIQUE (site_id)
 );
-CREATE INDEX ix_fin_site_config_org_id ON fin_site_config (org_id);
+CREATE INDEX IF NOT EXISTS ix_fin_site_config_org_id ON fin_site_config (org_id);

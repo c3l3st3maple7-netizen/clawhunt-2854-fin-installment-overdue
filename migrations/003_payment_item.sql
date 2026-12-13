@@ -1,5 +1,5 @@
 -- fin_payment_item (S4-FIN-004). Money is an integer number of cents.
-CREATE TABLE fin_payment_item (
+CREATE TABLE IF NOT EXISTS fin_payment_item (
 	id UUID NOT NULL, 
 	org_id UUID NOT NULL, 
 	site_id UUID NOT NULL, 
@@ -27,8 +27,8 @@ CREATE TABLE fin_payment_item (
 	CONSTRAINT ck_payment_item_overdue_days CHECK (overdue_days IS NULL OR overdue_days >= 0), 
 	FOREIGN KEY(plan_id) REFERENCES fin_payment_plan (id)
 );
-CREATE INDEX ix_fin_payment_item_org_id ON fin_payment_item (org_id);
-CREATE INDEX ix_fin_payment_item_plan_id ON fin_payment_item (plan_id);
-CREATE INDEX ix_fin_payment_item_site_id ON fin_payment_item (site_id);
-CREATE INDEX ix_fin_payment_item_status ON fin_payment_item (status);
-CREATE INDEX ix_payment_item_site_due ON fin_payment_item (site_id, due_date);
+CREATE INDEX IF NOT EXISTS ix_fin_payment_item_org_id ON fin_payment_item (org_id);
+CREATE INDEX IF NOT EXISTS ix_fin_payment_item_plan_id ON fin_payment_item (plan_id);
+CREATE INDEX IF NOT EXISTS ix_fin_payment_item_site_id ON fin_payment_item (site_id);
+CREATE INDEX IF NOT EXISTS ix_fin_payment_item_status ON fin_payment_item (status);
+CREATE INDEX IF NOT EXISTS ix_payment_item_site_due ON fin_payment_item (site_id, due_date);

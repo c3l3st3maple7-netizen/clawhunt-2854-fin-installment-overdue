@@ -223,3 +223,13 @@ def test_no_deliverable_leaks_an_absolute_workspace_path() -> None:
     needle = "/work" + "space/"
     for path in delivered_files(root):
         assert needle not in path.read_text(encoding="utf-8", errors="ignore"), path
+
+
+def test_a_dropped_table_is_recreated_by_the_next_migrate(migrated: Engine) -> None:
+    # A test run can leave the version table behind while the tables are gone; migrate repairs it.
+    with migrated.begin() as conn:
+        conn.execute(text("DROP TABLE fin_payment_receipt"))
+    assert not inspect(migrated).has_table("fin_payment_receipt")
+    applied = apply_migrations(migrated)
+    assert applied == ["005_payment_receipt.sql"]
+    assert inspect(migrated).has_table("fin_payment_receipt")

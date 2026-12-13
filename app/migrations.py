@@ -40,8 +40,32 @@ def applied_versions(engine: Engine) -> set[str]:
     return set(rows)
 
 
+def tables_created_by(sql: str) -> list[str]:
+    return re.findall(r"CREATE TABLE (?:IF NOT EXISTS )?([A-Za-z_][A-Za-z0-9_]*)", sql)
+
+
+def missing_tables(engine: Engine, tables: list[str]) -> list[str]:
+    if not tables:
+        return []
+    with engine.begin() as conn:
+        present = set()
+        for name in tables:
+            found = conn.execute(
+                text("SELECT to_regclass(:name) IS NOT NULL"), {"name": name}
+            ).scalar()
+            if found:
+                present.add(name)
+    return [name for name in tables if name not in present]
+
+
 def apply_migrations(engine: Engine, directory: Path | None = None) -> list[str]:
-    """Apply every not-yet-applied file inside its own transaction. Returns the versions applied."""
+    """Apply every file that is not yet applied, or whose tables have gone missing.
+
+    The second condition matters in practice: a test run drops the tables but the version table
+    survives, so a plain "already recorded" check would leave the database half empty while
+    claiming to be up to date. The files are written with IF NOT EXISTS, so re-applying one is safe.
+    Returns the versions this call (re)applied.
+    """
     files = migration_files(directory)
     if not files:
         raise RuntimeError(f"no migration files under {directory or MIGRATIONS_DIR}")
@@ -51,14 +75,17 @@ def apply_migrations(engine: Engine, directory: Path | None = None) -> list[str]
     applied: list[str] = []
     for path in files:
         version = path.name
-        if version in done:
-            continue
         sql = path.read_text(encoding="utf-8")
+        if version in done and not missing_tables(engine, tables_created_by(sql)):
+            continue
         with engine.begin() as conn:
             for statement in split_statements(sql):
                 conn.execute(text(statement))
             conn.execute(
-                text(f"INSERT INTO {VERSION_TABLE} (version) VALUES (:version)"),
+                text(
+                    f"INSERT INTO {VERSION_TABLE} (version) VALUES (:version)"
+                    " ON CONFLICT (version) DO NOTHING"
+                ),
                 {"version": version},
             )
         applied.append(version)
