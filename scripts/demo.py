@@ -151,7 +151,7 @@ def main() -> int:
         session.commit()
         show(session, "   after the rules were exercised")
 
-        print("\n6) audit trail (fin_payment_item_status_log)")
+        print("\n6) audit trail (payment_item_status_logs)")
         rows = session.scalars(
             select(PaymentItemStatusLog)
             .where(PaymentItemStatusLog.org_id == DEMO_ORG)

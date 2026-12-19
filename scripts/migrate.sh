@@ -1,5 +1,5 @@
 #!/bin/sh
-# The production path for the schema: apply every migrations/*.sql file in order.
+# The production path for the schema: Alembic upgrade to head against $DATABASE_URL.
 set -eu
 cd "$(dirname "$0")/.."
 PY=${PYTHON:-python3}

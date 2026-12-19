@@ -158,9 +158,12 @@ class PaymentReceipt(Base):
 
 
 class PaymentItemStatusLog(Base):
-    """One row per real status change: from, to, trigger source, operator or task name, time."""
+    """One row per real status change: from, to, trigger source, operator or task name, time.
 
-    __tablename__ = "fin_payment_item_status_log"
+    The table name `payment_item_status_logs` is the one the order's scope names.
+    """
+
+    __tablename__ = "payment_item_status_logs"
     __table_args__ = (
         CheckConstraint(STATUS_CHECK.replace("status", "from_status"), name="ck_status_log_from"),
         CheckConstraint(STATUS_CHECK.replace("status", "to_status"), name="ck_status_log_to"),

@@ -14,7 +14,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "app"
-CODE_SUFFIXES = {".py", ".md", ".sh", ".sql", ".yml", ".toml", ".txt"}
+CODE_SUFFIXES = {".py", ".md", ".sh", ".sql", ".yml", ".toml", ".txt", ".ini"}
 
 FORBIDDEN_IMPORTS = (
     "import httpx",

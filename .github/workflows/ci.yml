@@ -1,14 +1,16 @@
 name: CI (S4-FIN-004 instalment state machine)
 
-# The order fixes the stack: Python 3.11+, SQLAlchemy 2, PostgreSQL 16. This workflow runs the
-# delivered suite against a real PostgreSQL 16 service container (not SQLite), on both supported
-# interpreters, and re-runs the SQL migrations from an empty database on every push:
+# The order fixes the stack: Python 3.11+, SQLAlchemy 2, Alembic, PostgreSQL 16. This workflow
+# runs the delivered suite against a real PostgreSQL 16 service container (not SQLite), on both
+# supported interpreters, and re-runs the Alembic migrations from an empty database on every push:
 #
 #   1. server version of the PostgreSQL 16 service container
-#   2. pip install -r requirements.txt (pinned, so CI matches the local gate)
+#   2. pip install -r requirements.txt (pinned, so CI matches the local gate, including alembic)
 #   3. ruff check . and mypy app tests
-#   4. scripts/migrate.sh from an empty database, then pytest -v (migrations <-> ORM drift test)
-#   5. scripts/demo.sh style end-to-end run: scripts/demo.py against the migrated schema
+#   4. alembic upgrade head -> downgrade base -> upgrade head from an empty database (raw log),
+#      then pytest -v (migrations <-> ORM drift test, round trip test)
+#   5. scripts/demo.sh style end-to-end run: alembic upgrade head + scripts/demo.py against the
+#      migrated schema
 #
 # Raw logs are uploaded as the ci-logs artifact.
 
@@ -28,7 +30,7 @@ env:
 
 jobs:
   verify:
-    name: Python ${{ matrix.python }} — ruff, mypy, migrations, pytest on PostgreSQL 16
+    name: Python ${{ matrix.python }} — ruff, mypy, Alembic, pytest on PostgreSQL 16
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -86,10 +88,25 @@ jobs:
           set -euo pipefail
           python -m mypy app tests 2>&1 | tee deliver/mypy.log
 
-      - name: "SQL migrations from an empty database"
+      - name: "Alembic migrations from an empty database (upgrade head -> downgrade base -> upgrade head)"
         run: |
           set -euo pipefail
-          sh scripts/migrate.sh 2>&1 | tee deliver/migrate.log
+          {
+            echo '$ python -m alembic --version'
+            python -m alembic --version
+            echo '$ python -m alembic upgrade head'
+            python -m alembic upgrade head
+            echo '$ python -m alembic current'
+            python -m alembic current
+            echo '$ python -m alembic downgrade base'
+            python -m alembic downgrade base
+            echo '$ python -m alembic current'
+            python -m alembic current
+            echo '$ python -m alembic upgrade head'
+            python -m alembic upgrade head
+            echo '$ python -m alembic current'
+            python -m alembic current
+          } 2>&1 | tee deliver/alembic.log
 
       - name: "pytest -v on PostgreSQL 16"
         run: |
@@ -103,8 +120,10 @@ jobs:
       - name: "end-to-end demo (state machine, receipts, daily job)"
         run: |
           set -euo pipefail
-          # pytest drops the schema at the end of its session, so the production migration path
-          # runs again here and the demo proves migrate -> run, not create_all -> run.
+          # pytest drops the ORM tables at the end of its session while the alembic_version row
+          # from the round trip above survives, so reset the schema first and let the production
+          # migration path (alembic upgrade head via scripts/demo.sh) build it from empty again.
+          psql -h 127.0.0.1 -U poc -d qa_2854 -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
           sh scripts/demo.sh 2>&1 | tee deliver/demo.log
 
       - name: Upload the raw logs

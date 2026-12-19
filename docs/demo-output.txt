@@ -1,8 +1,12 @@
-applied 001_site_config.sql
-applied 002_payment_plan.sql
-applied 003_payment_item.sql
-applied 004_payment_item_status_log.sql
-applied 005_payment_receipt.sql
+$ python -m app.migrate
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_site_config, fin_site_config: per-site grace window and timezone
+INFO  [alembic.runtime.migration] Running upgrade 0001_site_config -> 0002_payment_plan, fin_payment_plan: one instalment plan per contract
+INFO  [alembic.runtime.migration] Running upgrade 0002_payment_plan -> 0003_payment_item, fin_payment_item: one instalment row moved by the state machine
+INFO  [alembic.runtime.migration] Running upgrade 0003_payment_item -> 0004_payment_item_status_logs, payment_item_status_logs: append-only audit trail of every real status change
+INFO  [alembic.runtime.migration] Running upgrade 0004_payment_item_status_logs -> 0005_payment_receipt, fin_payment_receipt: one row per receipt, so received_cents can be re-derived
+$ python scripts/demo.py
 
 0) new plan: three instalments due 2026-03-10, 100000 cents each
   item  status                received   waived  days_late
@@ -56,13 +60,13 @@ applied 005_payment_receipt.sql
   2     waived                       0   100000          4
   3     cancelled                    0        0          4
 
-6) audit trail (fin_payment_item_status_log)
-   item #d92077              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
-   item #7c4bba              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
-   item #7536a0              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
-   item #d92077              overdue -> received             source=api        task=- detail=settled 60000 on 2026-03-20
-   item #7c4bba              overdue -> waived               source=api        task=- detail=write-off 100000 approval AP-2026-01
-   item #7536a0              overdue -> cancelled            source=plan_change task=- detail=-
+6) audit trail (payment_item_status_logs)
+   item #1fffac              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
+   item #27598e              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
+   item #f97a5c              pending -> overdue              source=daily_job  task=daily_overdue_job detail=due 2026-03-10 as of 2026-03-14
+   item #1fffac              overdue -> received             source=api        task=- detail=settled 60000 on 2026-03-20
+   item #27598e              overdue -> waived               source=api        task=- detail=write-off 100000 approval AP-2026-01
+   item #f97a5c              overdue -> cancelled            source=plan_change task=- detail=-
 
 7) the ledger adds up
    item A: receipts=100000 received_cents=100000 match=True

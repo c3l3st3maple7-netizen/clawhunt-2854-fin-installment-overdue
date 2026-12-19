@@ -1,11 +1,11 @@
 # 分期回款状态机与每日逾期判定任务（S4-FIN-004）
 
 会员空间平台的回款分期：`pending → partially_received → received` 的状态机、按站点配置的宽限期与
-每日 01:00 的逾期判定任务、状态日志表与收款台账。所有状态变化写 `fin_payment_item_status_log`
+每日 01:00 的逾期判定任务、状态日志表与收款台账。所有状态变化写 `payment_item_status_logs`
 （前后状态、触发来源、操作人或任务名、时间）；非法跳转在领域层抛 `DomainError`，接口统一返回
 `409`，非法跳转永远到不了数据库。
 
-后端 Python 3.11+ / FastAPI / SQLAlchemy 2 / PostgreSQL 16；金额一律以「分」存整数；配置与密钥只
+后端 Python 3.11+ / FastAPI / SQLAlchemy 2 / Alembic / PostgreSQL 16；金额一律以「分」存整数；配置与密钥只
 从环境变量读取；身份先用 S2-IAM 接口桩（见第六节），财务领域代码不依赖令牌形态。
 
 ## 一、快速运行
@@ -14,9 +14,13 @@
 python -m pip install -r requirements.txt
 export DATABASE_URL='postgresql+psycopg://postgres:***@127.0.0.1:55718/qa_2854'   # 只从环境变量读取
 
+alembic upgrade head      # 建表 / 升级到最新 revision（alembic.ini + alembic/versions/）
+alembic downgrade base    # 逆序执行每个 revision 的 downgrade()，清空业务表
+alembic upgrade head      # 再从空库建回来
+
 sh scripts/test.sh        # 真 PostgreSQL 16.4（TCP + SCRAM）→ ruff → mypy → pytest
-sh scripts/demo.sh        # 迁移 + 端到端演示，原文输出见 docs/demo-output.txt
-sh scripts/migrate.sh     # 只跑迁移（生产入口：schema 由脚本创建，Web 进程不建表）
+sh scripts/demo.sh        # Alembic 迁移 + 端到端演示，原文输出见 docs/demo-output.txt
+sh scripts/migrate.sh     # 只跑迁移（生产入口：python -m app.migrate 是 alembic upgrade head 的封装）
 ```
 
 `scripts/test.sh` 用 `scripts/pg_start.sh` 拉起本地 PostgreSQL 16（端口 55718，SCRAM 认证），
@@ -97,7 +101,7 @@ python -m app.finance.scheduler             # 常驻循环（容器/systemd 入�
 | `fin_payment_plan` | 回款计划（合同、总额） |
 | `fin_payment_item` | 分期（到期日、金额、已收、已减免、状态、`overdue_days`、结清日、审批单号） |
 | `fin_payment_receipt` | 收款台账，一笔一行，可重新推导 `received_cents` |
-| `fin_payment_item_status_log` | 状态日志：`from_status`、`to_status`、`trigger_source`、`operator_id`、`task_name`、`detail`、`created_at` |
+| `payment_item_status_logs` | 状态日志（订单点名的表名）：`from_status`、`to_status`、`trigger_source`、`operator_id`、`task_name`、`detail`、`created_at` |
 
 业务表统一含 `id(UUID)`、`org_id`、`site_id`、`created_at`、`created_by`、`updated_at`、
 `deleted_at`（软删除）；状态日志是只追加的审计表，用 `operator_id` / `task_name` 代替 `created_by`。
@@ -105,15 +109,66 @@ python -m app.finance.scheduler             # 常驻循环（容器/systemd 入�
 金额与状态由数据库自己也把关：`amount_cents > 0`、`received_cents + waived_cents <= amount_cents`、
 `status IN (…6 个值…)`、`from_status <> to_status` 等 CHECK 约束，绕过代码写脏数据会直接报错。
 
-迁移是 `migrations/*.sql` 五个可评审的文件（含 `004_payment_item_status_log.sql`），按文件名顺序
-执行并记录在 `fin_schema_migration`，重复执行是空操作：
+迁移用 **Alembic**（`alembic==1.20.1` 已锁定在 `requirements.txt`）：`alembic.ini`、`alembic/env.py`
+（从 `DATABASE_URL` 读取连接串，`target_metadata = Base.metadata`）与 `alembic/versions/` 下五个有序
+revision，**每个 revision 都同时实现了 `upgrade()` 与 `downgrade()`**：
 
-```bash
-sh scripts/migrate.sh     # → applied 001_site_config.sql … 005_payment_receipt.sql
+| revision | 表 | downgrade |
+|---|---|---|
+| `0001_site_config` | `fin_site_config` | 逆序删索引与表 |
+| `0002_payment_plan` | `fin_payment_plan` | 同上 |
+| `0003_payment_item` | `fin_payment_item` | 同上 |
+| `0004_payment_item_status_logs` | `payment_item_status_logs` | 同上 |
+| `0005_payment_receipt` | `fin_payment_receipt` | 同上 |
+
+PostgreSQL 16.4 实库上 `upgrade head → downgrade base → upgrade head` 的原始输出：
+
+```
+$ psql -c "select version();"
+PostgreSQL 16.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+
+$ alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_site_config, fin_site_config: per-site grace window and timezone
+INFO  [alembic.runtime.migration] Running upgrade 0001_site_config -> 0002_payment_plan, fin_payment_plan: one instalment plan per contract
+INFO  [alembic.runtime.migration] Running upgrade 0002_payment_plan -> 0003_payment_item, fin_payment_item: one instalment row moved by the state machine
+INFO  [alembic.runtime.migration] Running upgrade 0003_payment_item -> 0004_payment_item_status_logs, payment_item_status_logs: append-only audit trail of every real status change
+INFO  [alembic.runtime.migration] Running upgrade 0004_payment_item_status_logs -> 0005_payment_receipt, fin_payment_receipt: one row per receipt, so received_cents can be re-derived
+$ alembic current
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+0005_payment_receipt (head)
+$ alembic downgrade base
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 0005_payment_receipt -> 0004_payment_item_status_logs, fin_payment_receipt: one row per receipt, so received_cents can be re-derived
+INFO  [alembic.runtime.migration] Running downgrade 0004_payment_item_status_logs -> 0003_payment_item, payment_item_status_logs: append-only audit trail of every real status change
+INFO  [alembic.runtime.migration] Running downgrade 0003_payment_item -> 0002_payment_plan, fin_payment_item: one instalment row moved by the state machine
+INFO  [alembic.runtime.migration] Running downgrade 0002_payment_plan -> 0001_site_config, fin_payment_plan: one instalment plan per contract
+INFO  [alembic.runtime.migration] Running downgrade 0001_site_config -> , fin_site_config: per-site grace window and timezone
+$ alembic current
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+$ alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_site_config, fin_site_config: per-site grace window and timezone
+INFO  [alembic.runtime.migration] Running upgrade 0001_site_config -> 0002_payment_plan, fin_payment_plan: one instalment plan per contract
+INFO  [alembic.runtime.migration] Running upgrade 0002_payment_plan -> 0003_payment_item, fin_payment_item: one instalment row moved by the state machine
+INFO  [alembic.runtime.migration] Running upgrade 0003_payment_item -> 0004_payment_item_status_logs, payment_item_status_logs: append-only audit trail of every real status change
+INFO  [alembic.runtime.migration] Running upgrade 0004_payment_item_status_logs -> 0005_payment_receipt, fin_payment_receipt: one row per receipt, so received_cents can be re-derived
+$ alembic current
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+0005_payment_receipt (head)
 ```
 
-`tests/test_schema.py` 在一个临时库里跑完迁移，再与 ORM 元数据逐表比对列、可空性和 CHECK 约束名，
-迁移与代码不会悄悄漂移。后续接 Alembic 时按这五个文件顺序生成 revision 即可。
+（完整原始日志含每次 `current` 与 `Context impl PostgresqlImpl` 行见 `docs/test-results.txt`。）
+
+`scripts/migrate.sh` 生产入口调用 `python -m app.migrate`（Alembic 的薄封装，默认 `upgrade head`）；
+`tests/test_schema.py` 在一个临时库上真跑 `upgrade head → downgrade 到 0003 → downgrade base →
+upgrade head` 往返，再与 ORM 元数据逐表比对列、可空性和 CHECK 约束名，迁移与代码不会悄悄漂移。
 
 ## 五、接口
 
@@ -174,13 +229,14 @@ python -m pytest tests/test_schema.py     # 迁移与 ORM 一致性
 | `tests/test_overdue_job.py` | AC2 边界、站点时区、宽限、幂等、软删除 |
 | `tests/test_concurrency.py` | 行锁跳过、两实例同刻、事后重跑 |
 | `tests/test_api.py` | AC1/AC4 的 HTTP 断言、越权、错误码、台账、日志 |
-| `tests/test_schema.py` | 迁移 = ORM、状态日志列、CHECK 约束 |
+| `tests/test_schema.py` | Alembic 链与 upgrade/downgrade/upgrade 往返、迁移 = ORM、状态日志列、CHECK 约束 |
 | `tests/test_scheduler.py` | 各站点 01:00、跨 DST、当天不重复 |
 | `tests/test_security.py` | 无外发、无凭据、无个人联系方式、虚构数据 |
 
 **CI**：`.github/workflows/ci.yml` 在 GitHub Actions 上起 `postgres:16` 服务容器，Python
-3.11 与 3.12 各跑一遍 `ruff` → `mypy` → 迁移 → `pytest`，服务容器版本与线上一致。原始输出
-（`docs/test-results.txt`、`docs/demo-output.txt`）已在仓库中。
+3.11 与 3.12 各跑一遍 `ruff` → `mypy` → Alembic `upgrade head → downgrade base → upgrade head`
+（原始日志写入 `deliver/alembic.log`）→ `pytest`（含迁移往返与 ORM 一致性）→ 演示，服务容器版本与线上一致。
+原始输出（`docs/test-results.txt`、`docs/demo-output.txt`）已在仓库中。
 
 ## 九、Data handling and safety
 
@@ -201,3 +257,4 @@ python -m pytest tests/test_schema.py     # 迁移与 ORM 一致性
   也不会重复计数。
 - `overdue_days` 在「转为逾期」时定格，结清时按「结清日 − 到期日」重写；不按天累加。
 - 时区依赖 `zoneinfo` 与系统 tzdata（镜像需带 tzdata，Python 官方镜像已含）。
+- 迁移使用 Alembic（五个 revision，全部 `upgrade()`/`downgrade()` 可逆）；不保留旧的纯 SQL 文件 runner。
